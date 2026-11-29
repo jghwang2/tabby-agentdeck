@@ -301,6 +301,8 @@ try {
             agentFromProcessTree: async () => 'unknown',
             diag: () => {},
         }
+        service.currentHookAgent = AgentDeckService.prototype.currentHookAgent
+        service.reconcileDetectedAgent = AgentDeckService.prototype.reconcileDetectedAgent
         service.forgetHookStatus = AgentDeckService.prototype.forgetHookStatus.bind(service)
         const got = await AgentDeckService.prototype.detectAgentApp.call(service, pane)
         assert.equal(got.id, expected,

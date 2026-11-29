@@ -1,3 +1,4 @@
+import { identifyShellLaunch } from './cliLaunch'
 import { AgentId } from './agents'
 
 /** Match the current UI, never a banner left in scrollback. Both the composer
@@ -13,19 +14,6 @@ export function isLiveCodexScreen (lines: string[]): boolean {
     if (footer < 0 || footer < end - 3) { return false }
     if (visible.slice(footer + 1).some(line => /^(?:PS )?[A-Za-z]:[\\/][^>]*>/.test(line.trim()))) { return false }
     return visible.slice(0, footer).some(line => /^\s*›/.test(line))
-}
-
-function identifyShellLaunch (command: string): AgentId {
-    const args = (command.match(/"[^"]*"|\S+/g) ?? []).map(arg => arg.replace(/^"|"$/g, ''))
-    const exe = (args[0] ?? '').split(/[\\/]/).pop()?.replace(/\.(exe|cmd|bat)$/i, '').toLowerCase()
-    if (exe === 'codex' || exe === 'claude' || exe === 'gemini' || exe === 'agy') { return exe }
-    if (exe === 'node') {
-        const script = (args[1] ?? '').replace(/\\/g, '/')
-        if (/\/@openai\/codex\/bin\/codex\.js$/i.test(script)) { return 'codex' }
-        if (/\/@anthropic-ai\/claude-code\/cli\.js$/i.test(script)) { return 'claude' }
-        if (/\/@google\/gemini-cli\/(?:bundle\/gemini|dist\/index)\.js$/i.test(script)) { return 'gemini' }
-    }
-    return 'unknown'
 }
 
 /** Synchronous fallback while the OS process probe is pending or unavailable.

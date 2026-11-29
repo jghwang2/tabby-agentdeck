@@ -77,6 +77,13 @@ Module._load = load
         { pid: 110, ppid: 100, command: 'agy' },
         { pid: 111, ppid: 110, command: 'codex delegate' },
     ], 100), 'agy', 'the outer agent wins over a nested delegate')
+    for (const [outer, nested] of [['agy', 'claude'], ['claude', 'agy'], ['codex', 'agy']]) {
+        assert.equal(agentFromProcessTable([
+            { pid: 100, ppid: 1, command: '/bin/zsh' },
+            { pid: 110, ppid: 100, command: outer },
+            { pid: 111, ppid: 110, command: nested + ' delegate' },
+        ], 100), outer, outer + ' remains owner when AGY nesting is involved')
+    }
     assert.equal(agentFromProcessTable([
         { pid: 100, ppid: 1, command: '/bin/zsh' },
         { pid: 110, ppid: 100, command: 'agy' },
@@ -103,6 +110,8 @@ Module._load = load
         }
         service.paneAgents.set(pane, { session: pane.session, tracker })
         service.tabAgents.set(root, 'agy')
+        service.currentHookAgent = AgentDeckService.prototype.currentHookAgent
+        service.reconcileDetectedAgent = AgentDeckService.prototype.reconcileDetectedAgent
         service.forgetHookStatus = AgentDeckService.prototype.forgetHookStatus.bind(service)
         await AgentDeckService.prototype.probeAgent.call(service, root, 'agy-to-' + next)
         assert.equal(tracker.id, next, 'stream identity follows the new real process')
@@ -132,10 +141,153 @@ Module._load = load
             diag: () => {}, detectAgentApp: AgentDeckService.prototype.detectAgentApp,
         }
         service.paneAgents.set(pane, { session: pane.session, tracker })
+        service.currentHookAgent = AgentDeckService.prototype.currentHookAgent
+        service.reconcileDetectedAgent = AgentDeckService.prototype.reconcileDetectedAgent
         service.forgetHookStatus = AgentDeckService.prototype.forgetHookStatus.bind(service)
         await AgentDeckService.prototype.probeAgent.call(service, root, 'empty-child-list')
         assert.equal(tracker.id, next, 'PTY process-tree fallback replaces AGY without shell-title evidence')
         assert.equal(parent, null)
+    }
+    // A nested delegate must not replace its live outer CLI. Exercise the
+    // service fast path, not only the pure BFS helper.
+    for (const [outer, nested] of [['claude', 'codex'], ['agy', 'claude'], ['agy', 'codex'], ['claude', 'agy'], ['codex', 'agy']]) {
+        const root = {}, pane = { title: '', customTitle: '', session: {
+            getChildProcesses: async () => [{ pid: 4242, command: nested, name: nested }],
+            pty: { getPID: async () => 74707 },
+        } }
+        let parent = outer, hooked = outer, unpinned = 0
+        const service = {
+            app: { getParentTab: () => root },
+            notify: {
+                parentAgentOf: () => parent, agentOf: () => hooked,
+                setParentAgent: (_tab, owner) => { if (!owner) { parent = null; hooked = null } },
+                forgetAgent: () => { hooked = null },
+            },
+            status: { get: () => ({ pinned: true }), unpin: () => { unpinned++ } },
+            commandLinesOf: async () => null, agentFromProcessTree: async () => outer,
+            diag: () => {}, detectAgentApp: AgentDeckService.prototype.detectAgentApp,
+        }
+        service.currentHookAgent = AgentDeckService.prototype.currentHookAgent
+        service.reconcileDetectedAgent = AgentDeckService.prototype.reconcileDetectedAgent
+        service.forgetHookStatus = AgentDeckService.prototype.forgetHookStatus.bind(service)
+        const found = await AgentDeckService.prototype.detectAgentApp.call(service, pane)
+        assert.equal(found.id, outer, nested + ' nested below ' + outer + ' must not take ownership')
+        assert.equal(parent, outer, 'live outer parent is preserved')
+        assert.equal(unpinned, 0, 'outer approval remains pinned')
+    }
+
+    // An old asynchronous process probe must not clear a new session that
+    // arrived while getChildProcesses() was pending.
+    {
+        const root = {}
+        let release, parent = 'agy', hooked = 'agy', unpinned = 0
+        const pane = { title: '', customTitle: '', session: {
+            getChildProcesses: () => new Promise(resolve => { release = resolve }),
+            pty: { getPID: async () => 74707 },
+        } }
+        const service = {
+            app: { getParentTab: () => root },
+            notify: {
+                parentAgentOf: () => parent, agentOf: () => hooked,
+                setParentAgent: (_tab, owner) => { if (!owner) { parent = null; hooked = null } },
+                forgetAgent: () => { hooked = null },
+            },
+            status: { get: () => ({ pinned: true }), unpin: () => { unpinned++ } },
+            commandLinesOf: async () => null, agentFromProcessTree: async () => 'claude',
+            diag: () => {}, detectAgentApp: AgentDeckService.prototype.detectAgentApp,
+        }
+        service.currentHookAgent = AgentDeckService.prototype.currentHookAgent
+        service.reconcileDetectedAgent = AgentDeckService.prototype.reconcileDetectedAgent
+        service.forgetHookStatus = AgentDeckService.prototype.forgetHookStatus.bind(service)
+        const pending = AgentDeckService.prototype.detectAgentApp.call(service, pane)
+        parent = 'claude'; hooked = 'claude'
+        release([{ pid: 4242, command: 'codex', name: 'codex' }])
+        const found = await pending
+        assert.equal(found.id, 'claude', 'obsolete AGY probe cannot replace newly arrived Claude')
+        assert.equal(parent, 'claude')
+        assert.equal(unpinned, 0, 'new Claude approval is not cleared by the old probe')
+    }
+    // Structured launch parsing must be applied per process record and per
+    // command-line row. A shell/wrapper first must not hide the real CLI when
+    // the full process-tree query is temporarily unavailable.
+    for (const scenario of ['process-records', 'command-lines']) {
+        const root = {}, pane = { title: '', customTitle: '', session: {
+            getChildProcesses: async () => [
+                { pid: 4100, command: '/bin/sh', name: 'sh' },
+                { pid: 4200, command: scenario === 'process-records' ? '/opt/agy' : 'node', name: scenario === 'process-records' ? 'agy' : 'node' },
+            ],
+            pty: { getPID: async () => 74707 },
+        } }
+        const service = {
+            app: { getParentTab: () => root },
+            notify: { parentAgentOf: () => null, agentOf: () => null, forgetAgent: () => {} },
+            status: { get: () => ({ pinned: false }), unpin: () => {} },
+            commandLinesOf: async () => scenario === 'command-lines'
+                ? '/bin/sh -c claude\nnode /opt/@anthropic-ai/claude-code/cli.js' : null,
+            agentFromProcessTree: async () => 'unknown', diag: () => {},
+            detectAgentApp: AgentDeckService.prototype.detectAgentApp,
+        }
+        service.currentHookAgent = AgentDeckService.prototype.currentHookAgent
+        service.reconcileDetectedAgent = AgentDeckService.prototype.reconcileDetectedAgent
+        service.forgetHookStatus = AgentDeckService.prototype.forgetHookStatus.bind(service)
+        const found = await AgentDeckService.prototype.detectAgentApp.call(service, pane)
+        assert.equal(found.id, scenario === 'process-records' ? 'agy' : 'claude', scenario + ' finds CLI after wrapper')
+        assert.equal(found.via, scenario === 'process-records' ? 'proc' : 'cmdline')
+    }
+
+    // Same agent, new session: comparing only AgentId is insufficient. The
+    // old AGY probe must be invalidated by the ownership generation bump.
+    {
+        const root = {}
+        let release, parent = 'agy', hooked = 'agy', unpinned = 0
+        const pane = { title: '', customTitle: '', session: {
+            getChildProcesses: () => new Promise(resolve => { release = resolve }),
+            pty: { getPID: async () => 74707 },
+        } }
+        const service = {
+            app: { getParentTab: () => root }, hookIdentityGenerations: new WeakMap(),
+            notify: {
+                parentAgentOf: () => parent, agentOf: () => hooked,
+                setParentAgent: (_tab, owner) => { if (!owner) { parent = null; hooked = null } },
+                forgetAgent: () => { hooked = null },
+            },
+            status: { get: () => ({ pinned: true }), unpin: () => { unpinned++ } },
+            commandLinesOf: async () => null, agentFromProcessTree: async () => 'unknown',
+            diag: () => {}, detectAgentApp: AgentDeckService.prototype.detectAgentApp,
+        }
+        service.hookIdentityGenerations.set(root, 1)
+        service.currentHookAgent = AgentDeckService.prototype.currentHookAgent
+        service.reconcileDetectedAgent = AgentDeckService.prototype.reconcileDetectedAgent
+        service.forgetHookStatus = AgentDeckService.prototype.forgetHookStatus.bind(service)
+        const pending = AgentDeckService.prototype.detectAgentApp.call(service, pane)
+        service.hookIdentityGenerations.set(root, 2) // new AGY session, same AgentId
+        release([{ pid: 4242, command: 'codex', name: 'codex' }])
+        const found = await pending
+        assert.equal(found.id, 'agy', 'old probe cannot replace a new session of the same agent')
+        assert.equal(parent, 'agy')
+        assert.equal(unpinned, 0, 'new same-agent session approval survives')
+    }
+
+    // Reuse one root through the maintainer's exact approval sequence. The
+    // real handoff helper must invalidate AGY's private approval source before
+    // Claude establishes its own waiting state.
+    {
+        const { applyOutput } = require('../src/detect.ts')
+        const { detectProfileFor } = require('../src/agents.ts')
+        const { WorkStatusService } = require('../src/status.service.ts')
+        const root = {}, owner = {}, status = new WorkStatusService()
+        const service = { status }
+        status.setManual(root, 'running') // AGY lifecycle hook
+        applyOutput(status, root, owner, 'Do you trust the contents of this project?', true, detectProfileFor('agy'))
+        assert.equal(status.get(root).status, 'waiting')
+        AgentDeckService.prototype.forgetHookStatus.call(service, root)
+        status.setManual(root, 'waiting', undefined, 'Claude tool approval')
+        applyOutput(status, root, owner, '? for shortcuts', true, detectProfileFor('claude'))
+        assert.equal(status.get(root).status, 'waiting')
+        applyOutput(status, root, owner, '? for shortcuts', true) // decorator union pass
+        assert.equal(status.get(root).status, 'waiting', 'stale AGY footer cannot clear current Claude approval')
+        assert.equal(status.get(root).pinned, true)
+        assert.equal(status.get(root).reason, 'Claude tool approval')
     }
     console.log('PASS: AGY exit then Claude/Codex replaces stream, parent, status and input profile')
 })().catch(error => { console.error(error); process.exitCode = 1 })

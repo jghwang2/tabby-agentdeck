@@ -21,6 +21,12 @@ const approvalTails = new WeakMap<object, string>()
 // the approval identity across both subscribers so its footer cannot resume it.
 const nativeApprovalTabs = new WeakMap<object, AgentId>()
 
+/** Invalidate approval ownership when the tab changes CLI/session. Without
+ * this, an old AGY footer can release a newer Claude/Codex waiting state. */
+export function forgetNativeApproval (owner: object): void {
+    nativeApprovalTabs.delete(owner)
+}
+
 /** A native agent approval can arrive without a lifecycle permission event.
  * Let it interrupt a hook-pinned running state, while keeping other pinned states intact.
  */

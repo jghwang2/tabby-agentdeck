@@ -1,3 +1,4 @@
+import { identifyShellLaunch } from './cliLaunch'
 /**
  * 에이전트 프로필 — "클로드든 코덱스든 제미나이든 같은 포맷으로 쓴다" 를 위한 단일 출처.
  *
@@ -514,15 +515,20 @@ export function detectProfileFor (id: AgentId | undefined | null): AgentProfile 
  * @param processNames 프로세스 트리에서 모은 `command name` 을 이어붙인 문자열
  * @param title 탭 제목(+ 사용자 지정 제목)
  */
-export function identifyAgent (processNames: string, title: string): AgentId {
-    const procs = (processNames ?? '').toLowerCase()
-    for (const id of MATCH_ORDER) {
-        if (profileFor(id).processHints.some(h => id === 'agy'
-            ? /(?:^|[\s\\/])agy(?:\.exe)?["']?(?:\s|$)/i.test(procs)
-            : procs.includes(h))) {
-            return id
-        }
+export function identifyAgentLaunches (commands: string[]): AgentId {
+    const found = new Set<AgentId>()
+    for (const command of commands) {
+        const id = identifyShellLaunch(command)
+        if (id !== 'unknown') found.add(id)
+        if (found.size > 1) return 'unknown'
     }
+    return found.size === 1 ? [...found][0] : 'unknown'
+}
+
+export function identifyAgent (processNames: string, title: string): AgentId {
+    const procs = processNames ?? ''
+    const launched = identifyShellLaunch(procs)
+    if (launched !== 'unknown') return launched
     const t = (title ?? '').toLowerCase()
     for (const id of MATCH_ORDER) {
         if (profileFor(id).titleHints.some(h => t.includes(h))) {

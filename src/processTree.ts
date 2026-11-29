@@ -73,17 +73,48 @@ function processTable (file: string, args: string[]): Promise<string> {
     })
 }
 
+let reconciliationGeneration = 0
+let activeSnapshot: { generation: number, at: number, promise: Promise<ProcessRecord[]> } | null = null
+
+/** Start one polling generation. All tabs in that generation share one OS table. */
+export function beginProcessReconciliation (): void {
+    reconciliationGeneration++
+    activeSnapshot = null
+}
+
+async function queryProcessRecords (): Promise<ProcessRecord[]> {
+    const windows = process.platform === 'win32'
+    const text = await (windows
+        ? processTable('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+            'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress'])
+        : processTable('ps', ['-axo', 'pid=,ppid=,args=']))
+    return windows ? parseWindowsProcessTable(text) : parsePosixProcessTable(text)
+}
+
+async function sharedProcessRecords (): Promise<ProcessRecord[]> {
+    const generation = reconciliationGeneration
+    const now = Date.now()
+    // Before the service's first tick, bound ad-hoc cache lifetime. Once ticks
+    // begin, the explicit generation is the freshness boundary, even on slow scans.
+    if (activeSnapshot && activeSnapshot.generation === generation
+        && (generation > 0 || now - activeSnapshot.at < 1000)) {
+        return activeSnapshot.promise
+    }
+    const promise = queryProcessRecords()
+    activeSnapshot = { generation, at: now, promise }
+    try {
+        return await promise
+    } catch (error) {
+        if (activeSnapshot?.promise === promise) activeSnapshot = null
+        throw error
+    }
+}
+
 /** Query the OS directly; Tabby's getChildProcesses() is only a fast path. */
 export async function findAgentInProcessTree (rootPid: number): Promise<AgentId> {
     if (!Number.isInteger(rootPid) || rootPid <= 0) return 'unknown'
     try {
-        const windows = process.platform === 'win32'
-        const text = await (windows
-            ? processTable('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-                'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress'])
-            : processTable('ps', ['-axo', 'pid=,ppid=,args=']))
-        const records = windows ? parseWindowsProcessTable(text) : parsePosixProcessTable(text)
-        return agentFromProcessTable(records, rootPid)
+        return agentFromProcessTable(await sharedProcessRecords(), rootPid)
     } catch {
         return 'unknown'
     }

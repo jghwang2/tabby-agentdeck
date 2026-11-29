@@ -52,7 +52,7 @@ function run (name, raw) {
 
     // The installer must preserve unrelated AGY hooks and remove only its own group.
     const file = path.join(root, 'hooks.json'), setup = path.join(repo, 'scripts', 'agentdeck-agy-setup.py')
-    const originalConfig = JSON.stringify({ custom: { enabled: false, Stop: [{ type: 'command', command: 'echo keep' }] } })
+    const originalConfig = JSON.stringify({ custom: { enabled: false, Stop: [{ type: 'command', command: 'echo keep' }] }, 'tabby-agentdeck': { enabled: false, customMetadata: { keep: 'me' } } })
     fs.writeFileSync(file, originalConfig)
     if (process.platform !== 'win32') fs.chmodSync(file, 0o600)
     const configure = action => new Promise((resolve, reject) => {
@@ -63,6 +63,8 @@ function run (name, raw) {
     await configure('install')
     const installed = JSON.parse(fs.readFileSync(file))
     assert.deepEqual(installed.custom, { enabled: false, Stop: [{ type: 'command', command: 'echo keep' }] })
+    assert.equal(installed['tabby-agentdeck'].enabled, false, 'reinstall preserves AgentDeck enabled:false')
+    assert.deepEqual(installed['tabby-agentdeck'].customMetadata, { keep: 'me' }, 'reinstall preserves unrelated own-group metadata')
     for (const name of ['PreInvocation', 'PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop']) {
         assert.ok(installed['tabby-agentdeck'][name], name)
     }
@@ -75,6 +77,8 @@ function run (name, raw) {
     assert.equal(fs.readFileSync(path.join(root, backups[0]), 'utf8'), originalConfig, 'first backup contains the original config')
     await configure('uninstall')
     assert.deepEqual(JSON.parse(fs.readFileSync(file)), { custom: { enabled: false, Stop: [{ type: 'command', command: 'echo keep' }] } })
+    const installerTests = require('node:child_process').spawnSync(python, [path.join(repo, 'test', 'agyInstaller.test.py')], { stdio: 'inherit' })
+    assert.equal(installerTests.status, 0, installerTests.stderr || 'focused installer regression tests failed')
     if (process.platform === 'win32') {
         // Exercise the actual legacy PowerShell receiver with -Agent agy.
         const ps = require('node:child_process').spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',

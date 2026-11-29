@@ -8,7 +8,7 @@ import { sidebarText, sidebarMarkup, sidebarReset, sidebarReason, RESET_COPY } f
 import { newlineSequence, canRepairComposer } from './terminalInput'
 import { installCursorVisibilityFix } from './cursorVisibility'
 import { identifyScreenAgent, isLiveCodexScreen, TerminalAgentTracker } from './screenAgent'
-import { findAgentInProcessTree } from './processTree'
+import { beginProcessReconciliation, findAgentInProcessTree } from './processTree'
 import { installCodexWheel } from './codexWheel'
 import { installCodexKeys } from './codexKeys'
 import { installFileLinks } from './fileLinks'
@@ -23,8 +23,8 @@ import { guardScheduledClose } from './scheduledTasks'
 import { SessionIdentities, SessionIdentity, adaptiveAliasBase } from './sessionIdentity'
 import { newTabId } from './tabenv'
 import { MailboxWake, MAILBOX_WAKE_TEXT } from './mailboxWake'
-import { applyOutput, applyTitle, releaseLimited, stripTitleMarker } from './detect'
-import { AGENT_PROFILES, AgentId, AgentProfile, detectProfileFor, identifyAgent, profileFor, unionProfile } from './agents'
+import { applyOutput, applyTitle, forgetNativeApproval, releaseLimited, stripTitleMarker } from './detect'
+import { AGENT_PROFILES, AgentId, AgentProfile, detectProfileFor, identifyAgent, identifyAgentLaunches, profileFor, unionProfile } from './agents'
 import { STATUS_STYLES, WorkStatus } from './api'
 import { extractPrompt } from './prompt'
 import { formatMeta, MetaGauge, MetaInput } from './meta'
@@ -735,6 +735,9 @@ export class AgentDeckService {
      * 사본을 들지 않게 하려면 제품이 창구를 열어 주는 편이 싸다.
      */
     private pinnedAgents = new WeakMap<any, AgentId>()
+    /** Incremented for every accepted hook identity. Old async process probes
+     * must not clear a newer session, even when AgentId stays the same. */
+    private hookIdentityGenerations = new WeakMap<BaseTabComponent, number>()
     /**
      * 지금 못 박혀 있는 개수 — `WeakMap` 에는 `size` 가 없다.
      *
@@ -1072,7 +1075,10 @@ export class AgentDeckService {
         // 경과 시간 갱신 + running -> idle 자동 복귀
         setInterval(() => this.tick(), 1000)
         monitorEventLoop()
-        this.notify.onIdentityHook = tab => { this.identityOf(tab, true) }
+        this.notify.onIdentityHook = tab => {
+            this.hookIdentityGenerations.set(tab, (this.hookIdentityGenerations.get(tab) ?? 0) + 1)
+            this.identityOf(tab, true)
+        }
 
         this.relayout()
         this.render()
@@ -3244,74 +3250,79 @@ export class AgentDeckService {
      * `via` 를 함께 돌려주는 이유: 나중에 "왜 codex 로 잡혔나" 를 가르려면 훅이 말한 것인지
      * 프로세스에서 나온 판정인지 제목(신뢰도가 낮다)에서 나온 판정인지가 유일한 단서다.
      */
+    private currentHookAgent (root: BaseTabComponent): AgentId | null {
+        return this.notify?.parentAgentOf?.(root) ?? this.notify?.agentOf?.(root) ?? null
+    }
+
+    /** Apply a process identity only if the hook owner captured before the
+     * await is still current. A live outer agent wins over nested delegates;
+     * an exited parent still permits a genuine top-level replacement. */
+    private async reconcileDetectedAgent (
+        pane: any, root: BaseTabComponent, expectedHook: AgentId | null,
+        candidate: AgentId, via: 'proc' | 'cmdline', expectedGeneration: number, knownTree?: AgentId,
+    ): Promise<{ id: AgentId, via: 'hook' | 'proc' | 'cmdline' }> {
+        let current = this.currentHookAgent(root)
+        if ((this.hookIdentityGenerations?.get(root) ?? 0) !== expectedGeneration) {
+            return current ? { id: current, via: 'hook' } : { id: candidate, via }
+        }
+        if (current !== expectedHook) {
+            return current ? { id: current, via: 'hook' } : { id: candidate, via }
+        }
+        if (!expectedHook || expectedHook === candidate) return { id: candidate, via }
+
+        const byTree = knownTree ?? await (this.agentFromProcessTree?.(pane)
+            ?? AgentDeckService.prototype.agentFromProcessTree.call(this, pane))
+        current = this.currentHookAgent(root)
+        if ((this.hookIdentityGenerations?.get(root) ?? 0) !== expectedGeneration) {
+            return current ? { id: current, via: 'hook' } : { id: candidate, via }
+        }
+        if (current !== expectedHook) {
+            return current ? { id: current, via: 'hook' } : { id: candidate, via }
+        }
+        if (byTree === expectedHook) return { id: expectedHook, via: 'hook' }
+        const resolved = byTree === 'unknown' ? candidate : byTree
+        if (resolved === expectedHook) return { id: expectedHook, via: 'hook' }
+
+        if (this.notify?.parentAgentOf?.(root)) this.notify.setParentAgent(root, null)
+        else this.notify?.forgetAgent?.(root)
+        this.forgetHookStatus(root)
+        this.diag(`agent hook stale hook=${expectedHook} ${via}=${candidate} tree=${byTree}`)
+        return { id: resolved, via }
+    }
+
     private async detectAgentApp (pane: any): Promise<{ id: AgentId, via: 'hook' | 'proc' | 'cmdline' | 'title' | 'none' }> {
         const root = (this.app.getParentTab?.(pane) ?? pane) as BaseTabComponent
-        const verified = this.notify?.parentAgentOf?.(root)
-        const hooked = verified ?? this.notify?.agentOf?.(root) ?? null
+        const hooked = this.currentHookAgent(root)
+        const hookGeneration = this.hookIdentityGenerations?.get(root) ?? 0
         let pids: number[] = []
         try {
             const procs: any[] = await pane.session?.getChildProcesses?.() ?? []
-            const names = procs.map(x => `${x?.command ?? ''} ${x?.name ?? ''}`).join(' ')
-            const byProc = identifyAgent(names, '')
+            const launches = procs.flatMap(x => [x?.command, x?.name])
+                .filter((value): value is string => typeof value === 'string' && !!value.trim())
+            const byProc = identifyAgentLaunches(launches)
             if (byProc !== 'unknown') {
-                // **훅 값은 "그 세션이 살아 있는 동안" 의 사실이다.** 같은 탭에서 claude 를 끄고
-                // 훅이 없는 codex 를 띄우면 훅은 아무 말도 안 하므로 옛 `claude` 가 남는다.
-                // 프로세스 이름이 **다른 에이전트를 확실히** 가리키면 그게 지금의 사실이니 훅 값을 버린다
-                if (hooked && hooked !== byProc) {
-                    if (verified) this.notify?.setParentAgent?.(root, null)
-                    else this.notify?.forgetAgent?.(root)
-                    this.forgetHookStatus(root)
-                    this.diag(`agent hook stale hook=${hooked} proc=${byProc}`)
-                }
-                return { id: byProc, via: 'proc' }
+                return await this.reconcileDetectedAgent(pane, root, hooked, byProc, 'proc', hookGeneration)
             }
             pids = procs.map(x => Number(x?.pid)).filter(n => Number.isInteger(n) && n > 0)
-            // **자식은 있는데 이름으로 못 가린 것은 "모르겠다" 가 아니다.**
-            // npm 전역 래퍼로 띄운 CLI 는 자식이 `node.exe` 하나뿐이라 이름으로는 영영 안 잡힌다.
-            // 그 상태에서 훅 값을 그대로 믿으면 같은 탭에서 claude 를 끄고 codex 를 띄워도 영영
-            // claude 로 남는다 — 아래 명령줄 폴백이 바로 그 경우를 위해 있는데 훅 때문에 도달하지
-            // 못했다(2026-09-15 지적). 그래서 **pid 가 있으면 훅이 있어도 명령줄까지 물어본다.**
         } catch {
             // Tabby cannot inspect some sessions. The PTY/OS fallback below may still work.
         }
 
-        // **npm 전역 래퍼로 띄운 CLI 는 이름만으로는 영영 unknown 이다.**
-        // 2026-09-08 실측: gemini 를 띄운 탭의 자식 프로세스는 `{ pid, command: 'node.exe' }`
-        // 하나뿐이고 제목도 `◇  Ready (work)` 라 `gemini` 라는 글자가 어디에도 없다. 그런데
-        // 그 pid 의 **명령줄**에는 그대로 들어 있다 —
-        //   "…/node.exe" C:/Users/…/npm/node_modules/@google/gemini-cli/bundle/gemini.js
-        // 그래서 이름으로 못 가렸을 때만 pid 로 명령줄을 한 번 묻는다. 이름으로 잡히는
-        // 경우(claude 처럼 자기 실행 파일로 뜨는 앱)에는 이 경로가 아예 돌지 않는다.
         const cmdline = await this.commandLinesOf(pids)
         if (cmdline) {
-            const byCmd = identifyAgent(cmdline, '')
+            const byCmd = identifyAgentLaunches(cmdline.split(/\r?\n/))
             if (byCmd !== 'unknown') {
-                // 이름으로 갈렸을 때(위 `byProc`)와 같은 규칙이다 — **낡은 훅 값을 여기서도 버린다.**
-                // 이 자리를 빼먹으면 비동기 판정만 맞고 `hookAgent` 에는 옛 정체가 남아, 훅 값을
-                // 제일 먼저 보는 동기 경로(`resolveProfileForPane`)가 계속 옛 답을 낸다.
-                // 그게 곧 커서 보정·키보드가 쓰는 자리라 화면에 그대로 나타난다.
-                if (hooked && hooked !== byCmd) {
-                    if (verified) this.notify?.setParentAgent?.(root, null)
-                    else this.notify?.forgetAgent?.(root)
-                    this.forgetHookStatus(root)
-                    this.diag(`agent hook stale hook=${hooked} cmdline=${byCmd}`)
-                }
-                return { id: byCmd, via: 'cmdline' }
+                return await this.reconcileDetectedAgent(pane, root, hooked, byCmd, 'cmdline', hookGeneration)
             }
         }
 
         const byTree = await this.agentFromProcessTree(pane)
         if (byTree !== 'unknown') {
-            if (hooked && hooked !== byTree) {
-                if (verified) this.notify?.setParentAgent?.(root, null)
-                else this.notify?.forgetAgent?.(root)
-                this.forgetHookStatus(root)
-                this.diag(`agent hook stale hook=${hooked} tree=${byTree}`)
-            }
-            return { id: byTree, via: 'proc' }
+            return await this.reconcileDetectedAgent(pane, root, hooked, byTree, 'proc', hookGeneration, byTree)
         }
 
-        if (hooked) return { id: hooked, via: 'hook' }
+        const currentHook = this.currentHookAgent(root)
+        if (currentHook) return { id: currentHook, via: 'hook' }
 
         const title = `${pane.title ?? ''} ${pane.customTitle ?? ''}`
         const byTitle = identifyAgent('', title)
@@ -3331,6 +3342,7 @@ export class AgentDeckService {
      * 옛 세션의 상태를 물려받을 이유가 없다. 새 CLI 에도 훅이 있으면 첫 보고가 다시 고정한다.
      */
     private forgetHookStatus (root: BaseTabComponent): void {
+        forgetNativeApproval(root)
         if (this.status.get(root).pinned) {
             this.status.unpin(root)
         }
@@ -3402,7 +3414,9 @@ export class AgentDeckService {
         const session = pane.session
         const observed = this.paneAgents.get(pane)
         const observedId = observed?.tracker.id
+        const hookGeneration = this.hookIdentityGenerations?.get(root) ?? 0
         const found = await this.detectAgentApp(pane)
+        if ((this.hookIdentityGenerations?.get(root) ?? 0) !== hookGeneration) return
         if (pane.session !== session) { return }
         if (observed && observed.tracker.id !== observedId) { return }
         // A fresh process result can recover a stream identity invalidated by
@@ -4898,6 +4912,7 @@ export class AgentDeckService {
         if (!this.enabled) {
             return
         }
+        beginProcessReconciliation()
         let dirty = false
         const idleAfter = this.config.store.agentDeck.idleAfterMs || 2500
         // 훅이 고정한 `진행중` 탭의 유예 — 0 이면 끈 것이다(`config.ts staleAfterMs`).

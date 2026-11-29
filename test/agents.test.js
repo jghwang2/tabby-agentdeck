@@ -46,6 +46,23 @@ function check (name, got, want) {
     check('보통 셸', identifyAgent('pwsh.exe conhost.exe', 'D:\\Project'), 'unknown')
     check('빈 입력', identifyAgent('', ''), 'unknown')
     check('null 도 죽지 않는다', identifyAgent(null, undefined), 'unknown')
+    for (const [name, command] of [
+        ['Codex ordinary argv path', 'node /work/codex/README.md'],
+        ['Claude ordinary argv path', 'node /work/claude-notes/readme.js'],
+        ['AGY ordinary argv path', 'node /work/agy-notes/readme.js'],
+        ['Gemini ordinary argv path', 'node /work/gemini/README.md'],
+        ['Codex ordinary positional argument', 'node script.js codex'],
+        ['Claude code evaluated as text', 'node -e "console.log(\'claude\')"'],
+        ['AGY file read by another program', 'cat /tmp/agy'],
+    ]) check(name, identifyAgent(command, ''), 'unknown')
+    for (const [name, command, expected] of [
+        ['Codex Node entry', 'node /opt/codex/dist/codex.js --ask', 'codex'],
+        ['Claude Node entry', 'node /opt/claude/cli/claude.js', 'claude'],
+        ['Gemini Node entry', 'node /opt/gemini/bundle/gemini.js', 'gemini'],
+        ['AGY executable', '/Users/test/.local/bin/agy --sandbox', 'agy'],
+        ['Gemini dist entry', 'node C:/opt/@google/gemini-cli/dist/index.js', 'gemini'],
+        ['Claude quoted Windows entry', 'node "C:\\opt\\@anthropic-ai\\claude-code\\cli.js"', 'claude'],
+    ]) check(name, identifyAgent(command, ''), expected)
 }
 
 // 5) profileFor 는 항상 프로필을 준다 — 호출부에 null 검사를 강요하지 않는다
