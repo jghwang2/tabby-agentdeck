@@ -6,7 +6,9 @@ require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileS
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 },
 }).outputText, f)
 
-const table = Array.from({ length: 5 }, (_, i) => `${100 + i} 1 /bin/zsh`).join('\n') + '\n'
+const table = process.platform === 'win32'
+    ? JSON.stringify(Array.from({ length: 5 }, (_, i) => ({ ProcessId: 100 + i, ParentProcessId: 1, CommandLine: '/bin/zsh' })))
+    : Array.from({ length: 5 }, (_, i) => `${100 + i} 1 /bin/zsh`).join('\n') + '\n'
 let calls = 0
 let failNext = false
 cp.execFile = (_file, _args, _options, callback) => {

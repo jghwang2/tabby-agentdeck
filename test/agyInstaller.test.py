@@ -158,7 +158,7 @@ class WindowsAclTests(unittest.TestCase):
         return subprocess.run(
             [
                 "powershell.exe", "-NoProfile", "-NonInteractive",
-                "-ExecutionPolicy", "Bypass", "-Command", script,
+                "-ExecutionPolicy", "Bypass", "-Command", "& { " + script + " }",
                 *(str(argument) for argument in arguments),
             ],
             check=True, capture_output=True, text=True,

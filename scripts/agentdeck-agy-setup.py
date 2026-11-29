@@ -33,12 +33,15 @@ def own_group():
 
 
 def _copy_windows_security(source, destination):
-    """Copy owner, group, and DACL without weakening either file's ACL."""
+    """Copy owner, group, DACL, and inheritance protection without weakening either file's ACL."""
     import ctypes
     from ctypes import wintypes
 
     se_file_object = 1
     owner_group_dacl = 0x1 | 0x2 | 0x4
+    protected_dacl = 0x80000000
+    unprotected_dacl = 0x20000000
+    se_dacl_protected = 0x1000
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     get_security = advapi32.GetNamedSecurityInfoW
@@ -55,6 +58,11 @@ def _copy_windows_security(source, destination):
         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
     ]
     set_security.restype = wintypes.DWORD
+    get_control = advapi32.GetSecurityDescriptorControl
+    get_control.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(wintypes.WORD), ctypes.POINTER(wintypes.DWORD),
+    ]
+    get_control.restype = wintypes.BOOL
     local_free = kernel32.LocalFree
     local_free.argtypes = [ctypes.c_void_p]
     local_free.restype = ctypes.c_void_p
@@ -63,6 +71,8 @@ def _copy_windows_security(source, destination):
     group = ctypes.c_void_p()
     dacl = ctypes.c_void_p()
     descriptor = ctypes.c_void_p()
+    control = wintypes.WORD()
+    revision = wintypes.DWORD()
     result = get_security(
         str(source), se_file_object, owner_group_dacl,
         ctypes.byref(owner), ctypes.byref(group), ctypes.byref(dacl), None,
@@ -71,8 +81,11 @@ def _copy_windows_security(source, destination):
     if result:
         raise ctypes.WinError(result)
     try:
+        if not get_control(descriptor, ctypes.byref(control), ctypes.byref(revision)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        inheritance = protected_dacl if control.value & se_dacl_protected else unprotected_dacl
         result = set_security(
-            str(destination), se_file_object, owner_group_dacl,
+            str(destination), se_file_object, owner_group_dacl | inheritance,
             owner, group, dacl, None,
         )
         if result:
