@@ -11,7 +11,7 @@
 
 **[Website](https://jghwang2.github.io/tabby-agentdeck/) · [User guide](https://jghwang2.github.io/tabby-agentdeck/guide/) · [한국어 README](REFERENCE.ko.md) · [한국어 사용 설명서](https://jghwang2.github.io/tabby-agentdeck/guide/ko.html)**
 
-A [Tabby](https://tabby.sh) terminal plugin for **people who keep Claude Code, Codex and Gemini CLI open in several tabs at once**.
+A [Tabby](https://tabby.sh) terminal plugin for **people who keep Claude Code, Codex, Gemini CLI and Antigravity CLI open in several tabs at once**. For AGY status hooks, see the [Antigravity setup guide](AGY.md).
 
 It pins the terminal viewport to **4:3** and spends the leftover space on a **session deck with live status**.
 You see which agent is running and which one is waiting for you without clicking through tabs.

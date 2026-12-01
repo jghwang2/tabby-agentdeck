@@ -11,6 +11,10 @@
 
 **[홈](https://jghwang2.github.io/tabby-agentdeck/ko.html) · [사용 설명서](https://jghwang2.github.io/tabby-agentdeck/guide/ko.html) · [English README](REFERENCE.md) · [문제 신고](https://github.com/jghwang2/tabby-agentdeck/issues/new/choose)**
 
+## 1.3.5
+
+Antigravity CLI 탭도 작업 상태와 승인 대기를 표시합니다. 자세한 설치 절차와 훅 제거 방법은 [Antigravity 연동 안내](AGY.md)를 참고하세요.
+
 ## 1.3.4
 
 - 지난 세션을 펼치면 화면에 보이는 행과 그 주변만 그립니다. 전체 기록을 검색하거나 스크롤로 끝까지 볼 수 있습니다.

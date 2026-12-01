@@ -5,6 +5,18 @@ The tag points at the commit that first introduced that version, and `test/tags.
 
 Korean release notes for the current version are at the top of [`docs/REFERENCE.ko.md`](docs/REFERENCE.ko.md).
 
+## 1.3.5 — 2026-12-01
+
+- Antigravity CLI (`agy`) tabs now show activity, approval prompts, completion and errors. Optional lifecycle hooks are available for Windows, macOS and Linux. Thanks to @ymj68520 for the integration and dock updates (#6).
+- When one agent launches another, the outer session keeps its status. Switching from AGY to Claude in the same tab preserves Claude's pending approval.
+- Narrow docks now show four icon buttons in the footer so their labels no longer wrap.
+
+**한국어**
+
+- Antigravity CLI(`agy`) 탭에서 작업 중, 승인 대기, 완료, 오류 상태를 확인할 수 있습니다. Windows, macOS, Linux에서 선택형 훅을 설치할 수 있습니다. AGY 연동과 사이드바 개선에 기여해 주신 @ymj68520 님께 감사드립니다(#6).
+- 에이전트가 다른 에이전트를 실행해도 부모 세션의 상태를 유지합니다. 같은 탭에서 AGY를 종료하고 Claude로 전환하면 Claude의 승인 대기 표시가 유지됩니다.
+- 사이드바 폭이 좁아지면 하단 버튼 네 개가 아이콘으로 바뀌어 글자가 세로로 줄바꿈되지 않습니다.
+
 ## 1.3.4 — 2026-11-27
 
 - The Past Sessions drawer renders the rows in and around the visible area as you scroll. You can still search and scroll through the full history.
