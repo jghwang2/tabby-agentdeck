@@ -158,25 +158,29 @@ class WindowsAclTests(unittest.TestCase):
         # -File preserves individual path arguments, including spaces.
         helper = Path(self.temporary_directory.name) / "inspect-acl.ps1"
         helper.write_text("$ErrorActionPreference = 'Stop'\n" + script, encoding="utf-8-sig")
-        return subprocess.run(
+        completed = subprocess.run(
             [
                 "powershell.exe", "-NoProfile", "-NonInteractive",
                 "-ExecutionPolicy", "Bypass", "-File", str(helper),
                 *(str(argument) for argument in arguments),
             ],
-            check=True, capture_output=True, text=True,
-        ).stdout.strip()
+            capture_output=True, text=True, errors="replace",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        return completed.stdout.strip()
 
     def _sddl(self, path):
         return self._powershell(
-            "(Get-Acl -LiteralPath $args[0]).GetSecurityDescriptorSddlForm("
+            "$acl = if ([IO.Directory]::Exists($args[0])) { [IO.Directory]::GetAccessControl($args[0]) } "
+            "else { [IO.File]::GetAccessControl($args[0]) }; "
+            "$acl.GetSecurityDescriptorSddlForm("
             "[System.Security.AccessControl.AccessControlSections]::All)",
             path,
         )
 
     def _restrict_source_acl(self):
         self._powershell(
-            "$parentAcl = Get-Acl -LiteralPath $args[0]; "
+            "$parentAcl = [IO.Directory]::GetAccessControl($args[0]); "
             "$everyone = [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0'); "
             "$inheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit "
             "-bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit; "
@@ -185,7 +189,7 @@ class WindowsAclTests(unittest.TestCase):
             "$inheritance, [System.Security.AccessControl.PropagationFlags]::None, "
             "[System.Security.AccessControl.AccessControlType]::Allow); "
             "$parentAcl.AddAccessRule($readRule); "
-            "Set-Acl -LiteralPath $args[0] -AclObject $parentAcl; "
+            "[IO.Directory]::SetAccessControl($args[0], $parentAcl); "
             "$acl = [System.Security.AccessControl.FileSecurity]::new(); "
             "$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().User; "
             "$acl.SetOwner($identity); "
@@ -194,7 +198,7 @@ class WindowsAclTests(unittest.TestCase):
             "$identity, [System.Security.AccessControl.FileSystemRights]::FullControl, "
             "[System.Security.AccessControl.AccessControlType]::Allow); "
             "$acl.AddAccessRule($fullRule); "
-            "Set-Acl -LiteralPath $args[1] -AclObject $acl",
+            "[IO.File]::SetAccessControl($args[1], $acl)",
             self.parent, self.path,
         )
 
