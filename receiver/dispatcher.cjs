@@ -4,6 +4,7 @@ const { stateEvent } = require('./state.cjs')
 const { createMetaProcessor } = require('./meta.cjs')
 const { hookContext } = require('./context.cjs')
 const { AliasActivity } = require('./aliasActivity.cjs')
+const { posixExternalEvent } = require('./posixExternal.cjs')
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(value)
 class HookDispatcher {
     constructor (root, workerRoot = __dirname, services = {}) {
@@ -21,6 +22,8 @@ class HookDispatcher {
         this.metaProcessors = new Map()
         this.jobs = []
         this.jobTimer = null
+        this.retryAttempts = new Map()
+        this.retryAt = new Map()
         this.aliasActivity = new AliasActivity(root)
     }
     valid (event) {
@@ -69,6 +72,12 @@ class HookDispatcher {
             return Promise.resolve(reply)
         } catch {}
         if (this.active.has(event.id)) return this.active.get(event.id)
+        const retryAt = this.retryAfter(event.id)
+        if (Date.now() < retryAt) {
+            const error = new Error(retryAt === Infinity ? 'Receiver worker permanently failed' : 'Receiver worker retry backoff')
+            error.code = retryAt === Infinity ? 'RECEIVER_PERMANENT_FAILURE' : 'RECEIVER_RETRY_BACKOFF'
+            return Promise.reject(error)
+        }
         fs.mkdirSync(this.inbox, { recursive: true })
         const file = path.join(this.inbox, event.id + '.json')
         const tmp = file + '.receiver.tmp'
@@ -84,14 +93,22 @@ class HookDispatcher {
             // Arrival order can differ from event order after reconnect. The worker
             // also preserves child event timestamps; parent snapshots reject old events.
             const startedAt = Date.now()
-            const output = await this.run(event)
-            const reply = { id: event.id, accepted: true, output,
-                timing: { queueMs: startedAt - queuedAt, workerMs: Date.now() - startedAt, eventAgeMs: Date.now() - event.ts } }
-            fs.mkdirSync(this.receipts, { recursive: true })
-            const receiptTmp = receipt + '.tmp'
-            fs.writeFileSync(receiptTmp, JSON.stringify(reply)); fs.renameSync(receiptTmp, receipt)
-            fs.unlinkSync(file)
-            return reply
+            try {
+                const output = await this.run(event)
+                const reply = { id: event.id, accepted: true, output,
+                    timing: { queueMs: startedAt - queuedAt, workerMs: Date.now() - startedAt, eventAgeMs: Date.now() - event.ts } }
+                // A worker is successful only after its durable receipt exists.
+                // Otherwise replay must retain the event and observe backoff.
+                fs.mkdirSync(this.receipts, { recursive: true })
+                const receiptTmp = receipt + '.tmp'
+                fs.writeFileSync(receiptTmp, JSON.stringify(reply)); fs.renameSync(receiptTmp, receipt)
+                if (this.isPosixExternal(event)) this.workerSucceeded(event)
+                try { fs.unlinkSync(file) } catch {}
+                return reply
+            } catch (error) {
+                if (this.isPosixExternal(event)) this.workerFailed(event, error)
+                throw error
+            }
         })
         this.sessions.set(key, result)
         this.tail = Promise.allSettled([...this.sessions.values()])
@@ -101,6 +118,38 @@ class HookDispatcher {
             if (this.sessions.get(key) === result) this.sessions.delete(key)
         }).catch(() => {})
         return result
+    }
+    isPosixExternal (event) {
+        return process.platform !== 'win32' && event.kind === 'notify' && event.options?.Agent === 'agy'
+            && !String(event.env?.AGENTDECK_TAB || '').trim()
+    }
+    retryAfter (id) { return this.retryAt.get(id) || 0 }
+    diagnostic (entry) {
+        const record = { ts: Date.now(), ...entry }
+        try { this.services.diagnostic?.(record) } catch {}
+        // notify.service does not need to inject a logger for failures to be visible.
+        try {
+            fs.mkdirSync(this.root, { recursive: true })
+            fs.appendFileSync(path.join(this.root, 'hook-receiver-diagnostics.jsonl'), JSON.stringify(record) + '\n')
+        } catch {}
+    }
+    workerFailed (event, error) {
+        const attempt = (this.retryAttempts.get(event.id) || 0) + 1
+        const permanent = error?.permanent === true
+        this.retryAttempts.set(event.id, attempt)
+        this.retryAt.set(event.id, permanent ? Infinity : Date.now() + Math.min(30000, 1000 * 2 ** Math.min(attempt - 1, 5)))
+        this.diagnostic({ eventId: event.id, outcome: permanent ? 'permanent' : 'retry', attempt,
+            code: String(error?.code || 'RECEIVER_WORKER_FAILED'), message: String(error?.message || error).slice(0, 300) })
+        // Bound poison-event bookkeeping without changing durable inbox retention.
+        while (this.retryAt.size > 1024) {
+            const oldest = this.retryAt.keys().next().value
+            this.retryAt.delete(oldest); this.retryAttempts.delete(oldest)
+        }
+    }
+    workerSucceeded (event) {
+        const attempt = (this.retryAttempts.get(event.id) || 0) + 1
+        if (attempt > 1) this.diagnostic({ eventId: event.id, outcome: 'success', attempt })
+        this.retryAttempts.delete(event.id); this.retryAt.delete(event.id)
     }
     poll () {
         if (Date.now() < this.nextScan) return
@@ -114,6 +163,7 @@ class HookDispatcher {
                 if (!this.valid(event) || name !== event.id + '.json') {
                     fs.unlinkSync(path.join(this.inbox, name)); continue
                 }
+                if (Date.now() < this.retryAfter(event.id)) continue
                 this.accept(event).catch(() => {})
             }
         } catch { /* Absent inbox is normal; next tick retries disk failures. */ }
@@ -192,6 +242,14 @@ class HookDispatcher {
             }
             return ''
         })
+        if (this.isPosixExternal(event)) {
+            const reduced = await posixExternalEvent(this.root, event, this.services)
+            if (reduced.payload) {
+                if (this.services.report) this.services.report(reduced.payload)
+                else await this.report(reduced.payload)
+            }
+            return ''
+        }
         const result = await this.schedule(() => {
             const reduced = stateEvent(this.root, event)
             if (reduced.payload && this.services.report) this.services.report(reduced.payload)

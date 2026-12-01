@@ -1,3 +1,4 @@
+import { identifyShellLaunch } from './cliLaunch'
 import { AgentId } from './agents'
 
 /** Match the current UI, never a banner left in scrollback. Both the composer
@@ -15,19 +16,6 @@ export function isLiveCodexScreen (lines: string[]): boolean {
     return visible.slice(0, footer).some(line => /^\s*›/.test(line))
 }
 
-function identifyShellLaunch (command: string): AgentId {
-    const args = (command.match(/"[^"]*"|\S+/g) ?? []).map(arg => arg.replace(/^"|"$/g, ''))
-    const exe = (args[0] ?? '').split(/[\\/]/).pop()?.replace(/\.(exe|cmd|bat)$/i, '').toLowerCase()
-    if (exe === 'codex' || exe === 'claude' || exe === 'gemini') { return exe }
-    if (exe === 'node') {
-        const script = (args[1] ?? '').replace(/\\/g, '/')
-        if (/\/@openai\/codex\/bin\/codex\.js$/i.test(script)) { return 'codex' }
-        if (/\/@anthropic-ai\/claude-code\/cli\.js$/i.test(script)) { return 'claude' }
-        if (/\/@google\/gemini-cli\/(?:bundle\/gemini|dist\/index)\.js$/i.test(script)) { return 'gemini' }
-    }
-    return 'unknown'
-}
-
 /** Synchronous fallback while the OS process probe is pending or unavailable.
  * Only application version banners count, not mentions in ordinary output.
  * A newer shell prompt or a Claude banner supersedes an old Codex banner.
@@ -37,6 +25,7 @@ export function identifyScreenAgent (lines: string[]): AgentId {
     for (const line of lines) {
         if (/^\s*│\s*>_\s+OpenAI Codex\s+\(v\d+\./.test(line)) { id = 'codex' }
         else if (/^[\s*\u2500-\u259f]*Claude Code v\d+\./.test(line)) { id = 'claude' }
+        else if (/^\s*Welcome to the Antigravity CLI\./.test(line)) { id = 'agy' }
         else if (/^(?:PS )?[A-Za-z]:[\\/][^>]*>/.test(line)) { id = 'unknown' }
     }
     return id

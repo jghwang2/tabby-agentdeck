@@ -22,8 +22,8 @@ function check (name, got, want) {
 // 1) 프로세스 이름이 첫 근거다
 {
     check('프로세스 claude', identifyAgent('C:/Users/x/AppData/npm/claude.exe claude', ''), 'claude')
-    check('프로세스 codex', identifyAgent('node codex', ''), 'codex')
-    check('프로세스 gemini', identifyAgent('node gemini', ''), 'gemini')
+    check('프로세스 codex', identifyAgent('codex', ''), 'codex')
+    check('프로세스 gemini', identifyAgent('gemini', ''), 'gemini')
 }
 
 // 2) 프로세스에서 못 알아내면 제목으로 떨어진다 (npm 전역 래퍼를 거치면 명령줄이 node/pwsh 로만 보인다)
@@ -37,7 +37,7 @@ function check (name, got, want) {
 //    옛 detectAgentApp 이 codex 를 claude 보다 먼저 본 이유가 이것이고, 그 성질을 유지한다
 {
     check('경로에 .claude 가 섞여도 codex',
-        identifyAgent('node C:/Users/x/.claude/tools/codex.js', ''), 'codex')
+        identifyAgent('node C:/Users/x/.claude/node_modules/@openai/codex/bin/codex.js', ''), 'codex')
     check('제목에도 섞였을 때 codex', identifyAgent('', 'codex (~/.claude 설정 편집)'), 'codex')
 }
 
@@ -46,6 +46,25 @@ function check (name, got, want) {
     check('보통 셸', identifyAgent('pwsh.exe conhost.exe', 'D:\\Project'), 'unknown')
     check('빈 입력', identifyAgent('', ''), 'unknown')
     check('null 도 죽지 않는다', identifyAgent(null, undefined), 'unknown')
+    for (const [name, command] of [
+        ['Codex ordinary argv path', 'node /work/codex/README.md'],
+        ['Unrelated project script named codex', 'node /work/project/scripts/codex.js'],
+        ['Unrelated project script named claude', 'node ./claude.mjs'],
+        ['Claude ordinary argv path', 'node /work/claude-notes/readme.js'],
+        ['AGY ordinary argv path', 'node /work/agy-notes/readme.js'],
+        ['Gemini ordinary argv path', 'node /work/gemini/README.md'],
+        ['Codex ordinary positional argument', 'node script.js codex'],
+        ['Claude code evaluated as text', 'node -e "console.log(\'claude\')"'],
+        ['AGY file read by another program', 'cat /tmp/agy'],
+    ]) check(name, identifyAgent(command, ''), 'unknown')
+    for (const [name, command, expected] of [
+        ['Codex Node entry', 'node /opt/@openai/codex/bin/codex.js --ask', 'codex'],
+        ['Claude Node entry', 'node /opt/@anthropic-ai/claude-code/cli.js', 'claude'],
+        ['Gemini Node entry', 'node /opt/@google/gemini-cli/bundle/gemini.js', 'gemini'],
+        ['AGY executable', '/Users/test/.local/bin/agy --sandbox', 'agy'],
+        ['Gemini dist entry', 'node C:/opt/@google/gemini-cli/dist/index.js', 'gemini'],
+        ['Claude quoted Windows entry', 'node "C:\\opt\\@anthropic-ai\\claude-code\\cli.js"', 'claude'],
+    ]) check(name, identifyAgent(command, ''), expected)
 }
 
 // 5) profileFor 는 항상 프로필을 준다 — 호출부에 null 검사를 강요하지 않는다
@@ -60,7 +79,7 @@ function check (name, got, want) {
 // 6) 프로필의 필수 필드는 비어 있을 수 없다 — 새 에이전트를 추가할 때 반쯤 채우고 끝내는 것을 막는다.
 //    화면 문구(waiting/busy)와 제목 스피너는 실측이 없으면 비워 두는 것이 규칙이라 여기서 요구하지 않는다
 {
-    check('프로필 3종', AGENT_PROFILES.length, 3)
+    check('프로필 4종', AGENT_PROFILES.length, 4)
     for (const p of AGENT_PROFILES) {
         check(`${p.id} label`, !!p.label, true)
         check(`${p.id} processHints`, p.processHints.length > 0, true)
