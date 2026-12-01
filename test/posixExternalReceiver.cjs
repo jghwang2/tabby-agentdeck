@@ -134,6 +134,20 @@ test('receipt persistence failures enter backoff before worker success is acknow
     assert.ok(!fs.existsSync(path.join(root, 'hook-inbox', event.id + '.json')))
 })
 
+test('a newer status published during ancestry lookup survives the older event', posixOnly, async () => {
+    const { root, event, dispatcher, reports } = fixture()
+    const file = path.join(root, 'status', event.hook.session_id + '.json')
+    const newer = { sessionId: event.hook.session_id, ts: event.ts + 1, status: 'running' }
+    dispatcher.services.posixProcessSnapshot = async () => {
+        fs.mkdirSync(path.dirname(file), { recursive: true })
+        fs.writeFileSync(file, JSON.stringify(newer))
+        return []
+    }
+    assert.equal((await dispatcher.accept(event)).accepted, true)
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), newer)
+    assert.equal(reports.length, 0)
+})
+
 test('permanent POSIX identity errors are diagnosed without a tight failure loop', posixOnly, async () => {
     const { root, event, dispatcher, diagnostics } = fixture()
     event.pid = 0

@@ -92,10 +92,9 @@ function ancestry (rows, origin) {
 async function posixExternalEvent (root, event, services = {}) {
     const sid = event.hook.session_id || event.options?.SessionId
     const file = path.join(root, 'status', sid + '.json')
-    const previous = read(file)
     // A receipt can fail after the state write. Replay must also work after
     // the originating process has exited.
-    if (previous?.ts >= event.ts) return { handled: true }
+    if (read(file)?.ts >= event.ts) return { handled: true }
     const snapshot = services.posixProcessSnapshot || defaultProcessSnapshot
     let rows
     try { rows = await snapshot() } catch (error) {
@@ -104,6 +103,9 @@ async function posixExternalEvent (root, event, services = {}) {
             permanent: error.permanent === true || error.code === 'ENOENT', code: error.code || 'POSIX_PROCESS_TABLE_FAILED',
         })
     }
+    // Another window may have published a newer state during the OS query.
+    const previous = read(file)
+    if (previous?.ts >= event.ts) return { handled: true }
     const pids = ancestry(rows, Number(event.pid))
     const options = event.options || {}
     const payload = {
