@@ -1,3 +1,4 @@
 *.exe
 agentdeck-notify.cs
 __pycache__/
+*.pyc

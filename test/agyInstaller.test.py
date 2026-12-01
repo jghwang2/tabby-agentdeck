@@ -140,7 +140,7 @@ class InstallerConfigTests(unittest.TestCase):
 class WindowsAclTests(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
-        self.parent = Path(self.temporary_directory.name) / "parent"
+        self.parent = Path(self.temporary_directory.name) / "parent with spaces"
         self.parent.mkdir()
         self.path = self.parent / "hooks.json"
         self.path.write_bytes(ORIGINAL)
@@ -155,10 +155,13 @@ class WindowsAclTests(unittest.TestCase):
         self.temporary_directory.cleanup()
 
     def _powershell(self, script, *arguments):
+        # -File preserves individual path arguments, including spaces.
+        helper = Path(self.temporary_directory.name) / "inspect-acl.ps1"
+        helper.write_text("$ErrorActionPreference = 'Stop'\n" + script, encoding="utf-8-sig")
         return subprocess.run(
             [
                 "powershell.exe", "-NoProfile", "-NonInteractive",
-                "-ExecutionPolicy", "Bypass", "-Command", "& { " + script + " }",
+                "-ExecutionPolicy", "Bypass", "-File", str(helper),
                 *(str(argument) for argument in arguments),
             ],
             check=True, capture_output=True, text=True,

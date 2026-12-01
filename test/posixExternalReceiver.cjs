@@ -102,7 +102,7 @@ test('temporary POSIX snapshot errors retain one durable event for backoff/repla
 test('receipt persistence failures enter backoff before worker success is acknowledged', posixOnly, async () => {
     let snapshots = 0
     const baseSnapshot = async () => [{ pid: 410, ppid: 1, name: 'agy' }]
-    const { event, dispatcher, diagnostics } = fixture({ services: {
+    const { root, event, dispatcher, diagnostics, reports } = fixture({ services: {
         posixProcessSnapshot: async () => { snapshots++; return baseSnapshot() },
     } })
     const realWrite = fs.writeFileSync
@@ -126,6 +126,12 @@ test('receipt persistence failures enter backoff before worker success is acknow
     dispatcher.poll()
     await dispatcher.tail
     assert.equal(snapshots, before, 'poll during receipt backoff must not rerun the process snapshot')
+    dispatcher.services.posixProcessSnapshot = async () => { throw new Error('origin exited') }
+    dispatcher.retryAt.set(event.id, 0)
+    await dispatcher.accept(event)
+    assert.equal(reports.length, 1, 'replay does not repeat the status notification')
+    assert.ok(fs.existsSync(path.join(root, 'hook-receipts', event.id + '.json')))
+    assert.ok(!fs.existsSync(path.join(root, 'hook-inbox', event.id + '.json')))
 })
 
 test('permanent POSIX identity errors are diagnosed without a tight failure loop', posixOnly, async () => {

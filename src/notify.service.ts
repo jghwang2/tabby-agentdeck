@@ -11,6 +11,7 @@ import { AliasActivity } from '../receiver/aliasActivity.cjs'
 import { ScheduledTasks } from './scheduledTasks'
 import { AgentEvent, AgentLifecycle, AGENT_IDLE_TIMEOUT_MS, AGENT_RECONCILE_MS, validAgentKey } from './agentLifecycle'
 import { WorkStatusService } from './status.service'
+import { forgetNativeApproval } from './detect'
 import { WorkStatus } from './api'
 import { AgentId } from './agents'
 import {
@@ -1319,6 +1320,7 @@ export class WorkNotifyService {
         // 누가 보냈나 — 온 보고마다 갱신한다. 같은 탭에서 CLI 를 바꿔 띄우면 그쪽 첫 보고가 덮는다
         const agent = String(data.agent ?? '').trim().toLowerCase()
         if (agent === 'claude' || agent === 'codex' || agent === 'gemini' || agent === 'agy') {
+            forgetNativeApproval(tab, agent)
             this.hookAgent.set(tab, agent)
             this.rejectedMetaSession.delete(tab)
         }
@@ -1469,6 +1471,7 @@ export class WorkNotifyService {
     private bind (sessionId: string, tab: BaseTabComponent, how: string): void {
         const prevOwner = this.tabSession.get(tab)
         if (prevOwner && prevOwner !== sessionId) {
+            forgetNativeApproval(tab)
             this.sessionTab.delete(prevOwner)
             this.hookAgent.delete(tab)
             // 이 탭에서 다른 세션이 시작됐다 — 만진 파일 목록은 **앞 세션 것**이라 버린다.
@@ -1481,6 +1484,7 @@ export class WorkNotifyService {
         }
         const prevTab = this.sessionTab.get(sessionId)
         if (prevTab && prevTab !== tab && this.tabSession.get(prevTab) === sessionId) {
+            forgetNativeApproval(prevTab)
             this.tabSession.delete(prevTab)
             this.hookAgent.delete(prevTab)
         }

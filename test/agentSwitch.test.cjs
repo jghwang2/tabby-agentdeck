@@ -11,6 +11,7 @@ Module._load = function (id, ...args) {
     return load.call(this, id, ...args)
 }
 const { AgentDeckService } = require('../src/deck.service.ts')
+const { WorkNotifyService } = require('../src/notify.service.ts')
 const { TerminalAgentTracker } = require('../src/screenAgent.ts')
 Module._load = load
 
@@ -105,7 +106,8 @@ Module._load = load
                 forgetAgent: () => { hooked = null },
             },
             status: { get: () => ({ pinned: true }), unpin: () => { unpinned++ } },
-            commandLinesOf: async () => null, diag: () => {}, detectAgentApp: AgentDeckService.prototype.detectAgentApp,
+            commandLinesOf: async () => null, agentFromProcessTree: async () => next,
+            diag: () => {}, detectAgentApp: AgentDeckService.prototype.detectAgentApp,
             scheduleRender: () => { renders++ },
         }
         service.paneAgents.set(pane, { session: pane.session, tracker })
@@ -174,6 +176,11 @@ Module._load = load
         assert.equal(found.id, outer, nested + ' nested below ' + outer + ' must not take ownership')
         assert.equal(parent, outer, 'live outer parent is preserved')
         assert.equal(unpinned, 0, 'outer approval remains pinned')
+        service.agentFromProcessTree = async () => 'unknown'
+        const inconclusive = await service.detectAgentApp(pane)
+        assert.equal(inconclusive.id, outer, 'a failed ancestry probe cannot establish a handoff')
+        assert.equal(parent, outer)
+        assert.equal(unpinned, 0)
     }
 
     // An old asynchronous process probe must not clear a new session that
@@ -276,12 +283,16 @@ Module._load = load
         const { detectProfileFor } = require('../src/agents.ts')
         const { WorkStatusService } = require('../src/status.service.ts')
         const root = {}, owner = {}, status = new WorkStatusService()
-        const service = { status }
-        status.setManual(root, 'running') // AGY lifecycle hook
+        const notify = new WorkNotifyService({ tabs: [root], activeTab: root }, { store: { agentDeck: {} } }, status, {})
+        notify.tabIds.set(root, ['pane'])
+        notify.registerMailbox = () => {}
+        notify.diag = () => {}
+        const ts = Date.now()
+        notify.apply({ sessionId: 'first', tabId: 'pane', ts, agent: 'agy', status: 'running' })
         applyOutput(status, root, owner, 'Do you trust the contents of this project?', true, detectProfileFor('agy'))
         assert.equal(status.get(root).status, 'waiting')
-        AgentDeckService.prototype.forgetHookStatus.call(service, root)
-        status.setManual(root, 'waiting', undefined, 'Claude tool approval')
+        notify.apply({ sessionId: 'second', tabId: 'pane', ts: ts + 1, agent: 'claude', status: 'waiting',
+            reason: 'Claude tool approval' })
         applyOutput(status, root, owner, '? for shortcuts', true, detectProfileFor('claude'))
         assert.equal(status.get(root).status, 'waiting')
         applyOutput(status, root, owner, '? for shortcuts', true) // decorator union pass

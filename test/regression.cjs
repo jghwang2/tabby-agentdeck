@@ -298,7 +298,7 @@ try {
             notify: { agentOf: () => 'claude', forgetAgent: t => forgot.push(t) },
             status: { get: () => ({ pinned: true }), unpin: t => unpinned.push(t) },
             commandLinesOf: async () => cmdline,
-            agentFromProcessTree: async () => 'unknown',
+            agentFromProcessTree: async () => forgets ? 'codex' : 'unknown',
             diag: () => {},
         }
         service.currentHookAgent = AgentDeckService.prototype.currentHookAgent

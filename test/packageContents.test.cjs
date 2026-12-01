@@ -12,6 +12,7 @@ assert.equal(result.status, 0, result.stderr || result.stdout)
 const report = JSON.parse(result.stdout)
 const manifest = Array.isArray(report) ? report[0] : Object.values(report)[0]
 const files = new Set(manifest.files.map(file => file.path))
+assert.deepEqual([...files].filter(file => file.includes('__pycache__/') || file.endsWith('.pyc')), [])
 for (const required of ['hooks/agentdeck-agy-notify.py', 'scripts/agentdeck-agy-setup.py', 'receiver/posixExternal.cjs', 'docs/AGY.md']) {
     assert.ok(files.has(required), required + ' must be available to installed users')
 }

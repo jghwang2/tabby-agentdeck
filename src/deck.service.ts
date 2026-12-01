@@ -3279,15 +3279,15 @@ export class AgentDeckService {
         if (current !== expectedHook) {
             return current ? { id: current, via: 'hook' } : { id: candidate, via }
         }
-        if (byTree === expectedHook) return { id: expectedHook, via: 'hook' }
-        const resolved = byTree === 'unknown' ? candidate : byTree
-        if (resolved === expectedHook) return { id: expectedHook, via: 'hook' }
+        // A lone child cannot establish that its parent exited when the
+        // ancestry probe failed or found ambiguous siblings.
+        if (byTree === 'unknown' || byTree === expectedHook) return { id: expectedHook, via: 'hook' }
 
         if (this.notify?.parentAgentOf?.(root)) this.notify.setParentAgent(root, null)
         else this.notify?.forgetAgent?.(root)
         this.forgetHookStatus(root)
         this.diag(`agent hook stale hook=${expectedHook} ${via}=${candidate} tree=${byTree}`)
-        return { id: resolved, via }
+        return { id: byTree, via }
     }
 
     private async detectAgentApp (pane: any): Promise<{ id: AgentId, via: 'hook' | 'proc' | 'cmdline' | 'title' | 'none' }> {
