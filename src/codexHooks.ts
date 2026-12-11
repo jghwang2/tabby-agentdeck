@@ -4,6 +4,8 @@ import { agentHome } from './storagePaths'
 import * as path from 'path'
 import { historicalHook, CODEX_HOOK_EVENTS, currentHookGroups, notifyCommand } from './hookCatalog'
 import { prepareHookRegistry } from './hookRegistry'
+import { usesDirectNotify } from './codexTurnNotify'
+import { planHookManagement, applyHookManagement } from './hookManagement'
 
 const MARK = 'agentdeck-codex-notify'
 // https://learn.chatgpt.com/docs/hooks — no Claude-only Notification/StopFailure events.
@@ -72,7 +74,7 @@ export function codexDisabledEvents (): string[] {
             out.push(event)
         }
     }
-    return out
+    return usesDirectNotify(codexConfigPath()) ? out.filter(event => event !== 'stop') : out
 }
 
 /**
@@ -132,7 +134,8 @@ export function mergeCodexHooks (settings: any, script: string): any {
 
 export function codexHooksInstalled (): boolean {
     const settings = readCodexHooks()
-    return CODEX_EVENTS.every(event => settings.hooks?.[event]?.some((group: any) => group.hooks?.some((h: any) => ours(h, event, group))))
+    const direct = usesDirectNotify(codexConfigPath())
+    return CODEX_EVENTS.every(event => (event === 'Stop' && direct) || settings.hooks?.[event]?.some((group: any) => group.hooks?.some((h: any) => ours(h, event, group))))
 }
 
 function readCodexHooks (): any {
@@ -147,6 +150,12 @@ function readCodexHooks (): any {
 }
 
 export function setCodexHooks (enabled: boolean): void {
+    if (process.platform === 'win32') {
+        const plan = planHookManagement('codex', enabled ? 'apply' : 'reset', [agentHome('codex')])
+        if (plan.blockers.length) throw Error(plan.blockers.join('\n'))
+        if (plan.canApply) applyHookManagement(plan)
+        return
+    }
     if (enabled) requirePython()
     const file = codexHooksPath()
     const script = path.join(__dirname, '..', 'hooks', MARK + '.py')

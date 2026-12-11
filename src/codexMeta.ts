@@ -50,6 +50,8 @@ export interface CodexState {
      * (`UsageRefresh.merge`). 서브에이전트만 도는 동안 메인 기록이 멈춰 있는 경우도 같다.
      */
     limitsAt: number
+    /** Timestamp from the most recent completed turn; cleared when a new turn starts. */
+    completedAt: number
     /**
      * 개행으로 끝나지 않은 마지막 조각 — 다음 청크 앞에 이어 붙인다.
      *
@@ -77,7 +79,7 @@ export function createCodexState (): CodexState {
     return {
         model: '', effort: '', cwd: '', cliVersion: '',
         contextWindow: 0, lastTokens: 0,
-        primary: null, secondary: null, limitsAt: 0, pending: '', lines: 0, skipped: 0, dropped: 0,
+        primary: null, secondary: null, limitsAt: 0, completedAt: 0, pending: '', lines: 0, skipped: 0, dropped: 0,
     }
 }
 
@@ -120,6 +122,10 @@ export function feedCodexLine (state: CodexState, line: string): void {
     state.lines++
     const payload = rec?.payload ?? {}
     const type = String(rec?.type ?? '')
+    if (type === 'event_msg' && (payload.type === 'task_started' || payload.type === 'task_complete')) {
+        state.completedAt = payload.type === 'task_complete' ? Date.parse(rec.timestamp) || 0 : 0
+        return
+    }
     if (type === 'session_meta') {
         state.cwd = String(payload.cwd ?? state.cwd)
         state.cliVersion = String(payload.cli_version ?? state.cliVersion)

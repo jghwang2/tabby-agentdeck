@@ -11,6 +11,10 @@
 
 **[홈](https://jghwang2.github.io/tabby-agentdeck/ko.html) · [사용 설명서](https://jghwang2.github.io/tabby-agentdeck/guide/ko.html) · [English README](REFERENCE.md) · [문제 신고](https://github.com/jghwang2/tabby-agentdeck/issues/new/choose)**
 
+## 1.3.6
+
+Windows에서 AgentDeck 훅 업데이트를 적용한 뒤 Codex를 다시 시작하면 턴 완료 알림이 Python을 직접 실행합니다. 기존 알림 설정과 긴 응답의 처리 방식은 [Python 훅 안내](PYTHON-HOOKS.md)에서 확인할 수 있습니다.
+
 ## 1.3.5
 
 Antigravity CLI 탭도 작업 상태와 승인 대기를 표시합니다. 자세한 설치 절차와 훅 제거 방법은 [Antigravity 연동 안내](AGY.md)를 참고하세요.

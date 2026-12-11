@@ -183,7 +183,8 @@ try {
     assert.equal(fs.readFileSync(config, 'utf8'), '{broken')
     fs.writeFileSync(config, JSON.stringify({hooks:{Stop:[{hooks:[other]}]}}))
     setCodexHooks(true)
-    assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME,'.agentdeck-hook-registry.json'),'utf8')).groups.length,7)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME,'.agentdeck-hook-registry.json'),'utf8')).groups.length,
+        process.platform === 'win32' ? 6 : 7)
     setCodexHooks(false)
     assert.deepEqual(JSON.parse(fs.readFileSync(config,'utf8')).hooks.Stop,[{hooks:[other]}])
     if (process.platform === 'win32') {

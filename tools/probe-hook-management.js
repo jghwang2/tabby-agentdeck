@@ -40,7 +40,9 @@
             check(provider+' installed hooks visible without foreign hooks',text().includes(provider==='claude'?'agentdeck-notify.py':'agentdeck-codex-notify.py')&&!text().includes('USER-HOOK')&&!text().includes('USER-STATUS'))
             for(const home of [homes[provider],saved(provider)]){
                 const current=read(settingsFile(home,provider)),registry=read(path.join(home,'.agentdeck-hook-registry.json'))
-                check(provider+' register and keep foreign '+path.basename(home),registry.groups.length===(provider==='claude'?9:7)&&current.hooks.Stop[0].hooks[0].command==='echo USER-HOOK'&&current.model==='keep')
+                const direct=provider==='codex'&&process.platform==='win32'
+                check(provider+' register and keep foreign '+path.basename(home),registry.groups.length===(provider==='claude'?9:direct?6:7)&&current.hooks.Stop[0].hooks[0].command==='echo USER-HOOK'&&current.model==='keep')
+                if(direct)check('direct turn notification '+path.basename(home),fs.readFileSync(path.join(home,'config.toml'),'utf8').includes('--turn-complete'))
             }
             await click(provider,'apply');check(provider+' repeat is no-op',document.querySelector('[data-hook-apply]').disabled)
             await click(provider,'managed');await apply()

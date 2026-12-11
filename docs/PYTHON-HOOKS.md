@@ -21,6 +21,14 @@ For a manually configured Codex compatibility event, the Claude entry point also
 accepts -Agent codex with -Status idle, -Subagent start, or -Subagent stop.
 These manual adapters are separate from the default seven Codex notifications.
 
+On Windows, installation puts the turn-complete Python command in Codex's
+top-level `notify` setting and registers the other six events in `hooks.json`.
+Restart Codex after applying the update. Homes with an existing notifier keep
+their own command and the AgentDeck Stop hook. Claude keeps its own Stop hook.
+If a turn exceeds the Windows command-line limit, AgentDeck can recover the done
+badge from the bound session's persisted rollout. Ephemeral sessions have no
+rollout to recover from.
+
 The transport keeps the same receiver protocol, parent identity, filtered input,
 UTF-8 responses and 2.2-second acknowledgement budget. An unacknowledged event
 is stored atomically for replay under the same event ID.
@@ -30,3 +38,8 @@ checkout to test transport behavior and settings migration. npm test includes
 both tests, plus sustained load through the Python transport. Set
 AGENTDECK_PYTHON for transport tests using a specific interpreter; production
 hook commands use the interpreter on PATH.
+
+On Windows, `npm run test:codex-turn` exercises the installed native Codex CLI
+with a local model fixture. It checks the notifier's parent PID, elapsed time
+to the receiver's status write, and recovery from a 40,000-character response.
+Set `CODEX_TEST_EXE` when the CLI was installed outside the npm distribution.

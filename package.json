@@ -14,6 +14,7 @@
   "main": "dist/index.js",
   "typings": "dist/index.d.ts",
   "scripts": {
+    "test:codex-turn": "node --test test/codexTurnNotify.cjs",
     "build": "webpack --mode production",
     "build:release": "node tools/sync-version.js && webpack --mode production --env release",
     "prepack": "npm run build:release && node tools/check-release.js",
@@ -23,7 +24,7 @@
     "test:ime": "node test/imeCommit.cjs",
     "test:hook-trace": "node test/hookCost.cjs && node test/hookReceiver.cjs && node --test test/posixExternalReceiver.cjs && node test/hookBacklog.cjs && node test/hookSustained.cjs && node test/hookTrace.cjs && node test/agentHook.cjs && node test/mailboxDeadline.cjs && node test/mailboxContext.cjs && node test/scheduledTasks.cjs",
     "test:updater": "node test/updater.cjs && node test/updateService.cjs",
-    "test:performance": "node test/performance.cjs && node test/memoryCleanup.cjs",
+    "test:performance": "node test/performance.cjs && node test/memoryCleanup.cjs && npm run test:codex-turn",
     "test:storage": "tsc src/storagePaths.ts src/accounts.ts src/storageSettings.ts src/runtimeMigration.ts --outDir .tmp --module commonjs --target es2019 --skipLibCheck --esModuleInterop && node test/storagePaths.cjs && node test/storageSettings.cjs && node test/runtimePaths.cjs",
     "test:sessions": "tsc src/sessionSearch.ts src/sessionMailbox.ts src/sessionSlots.ts src/sessionIdentity.ts --outDir .tmp --module commonjs --target es2019 --skipLibCheck --esModuleInterop && node test/sessionIdentity.cjs && node test/sessionSearch.cjs && node test/sessionCommunication.cjs && node test/mailboxBridge.cjs && node test/mailboxWake.cjs",
     "test:accounts": "tsc src/accounts.ts src/accountBrowser.ts --outDir .tmp --module commonjs --target es2019 --skipLibCheck --esModuleInterop && node test/accounts.test.js && node test/accountSecrets.cjs && node test/accountFiles.cjs && node test/accountCliRoots.cjs && node test/accountResumeSettings.cjs && node test/accountSwitchTransfer.cjs",
@@ -78,5 +79,8 @@
   "homepage": "https://jghwang2.github.io/tabby-agentdeck/",
   "bugs": {
     "url": "https://github.com/jghwang2/tabby-agentdeck/issues"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1"
   }
 }

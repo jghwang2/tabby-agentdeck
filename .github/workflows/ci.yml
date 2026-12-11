@@ -30,6 +30,8 @@ jobs:
       - run: node tools/sync-version.js --check
       - run: node --test test/releaseNotes.test.js
       - run: npm run typecheck
+      - if: runner.os == 'Windows'
+        run: npm install --global @openai/codex@0.175.0
       - run: npm test
       - run: npm run build
       - run: npm pack --dry-run

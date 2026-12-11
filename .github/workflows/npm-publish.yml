@@ -37,6 +37,8 @@ jobs:
       - name: Validate current release notes before publishing
         run: node tools/release-notes.js
       - run: npm run typecheck
+      - name: Install Codex CLI for Windows turn-completion tests
+        run: npm install --global @openai/codex@0.175.0
       - run: npm test
       - run: npm run build
       - run: npm pack

@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core'
+import { usesDirectNotify } from './codexTurnNotify'
 import { AppService, BaseTabComponent, ConfigService, PlatformService } from 'tabby-core'
 import { pickLang, Lang } from './i18n'
 import * as fs from 'fs'
@@ -236,6 +237,7 @@ export interface AgentMeta {
 /** Codex 세션 기록 하나의 증분 스캔 상태 (`SubagentScan` 과 같은 구조·같은 이유) */
 interface CodexScan {
     sessionId: string
+    directNotify?: boolean
     state: CodexState
     decoder: StringDecoder
     path: string | null
@@ -1736,6 +1738,17 @@ export class WorkNotifyService {
                     diagCatch('codex 기록 읽기', e)
                     continue
                 }
+            }
+            // A long Windows turn can exceed the argument limit before Python starts.
+            // Reconcile only the bound session and never overwrite a newer hook event.
+            const completion = scan.state.completedAt
+            const parentSession = this.parentOwners.get(tab)?.sessionId
+            if (process.platform === 'win32' && completion && this.tabSession.get(tab) === sid
+                && (!parentSession || parentSession === sid) && this.status.get(tab).status === 'running'
+                && (this.applied.get(sid) ?? Infinity) <= completion) {
+                const home = this.reportedHomes?.get(sid) || this.codexHome
+                scan.directNotify ??= usesDirectNotify(path.join(home, 'config.toml'))
+                if (scan.directNotify) this.status.setManual(tab, 'done')
             }
             const next = this.codexMetaOf(sid, scan.state)
             const prev = this.metaBySession.get(sid)

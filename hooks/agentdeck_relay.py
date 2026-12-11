@@ -103,6 +103,10 @@ def main(codex=False):
             return
         data = {}
 
+    relay(data, options)
+
+
+def relay(data, options):
     hook = {k: data[k] for k in HOOK_FIELDS if k in data}
     tool_input = data.get("tool_input")
     if isinstance(tool_input, dict) and isinstance(tool_input.get("file_path"), str) and tool_input["file_path"]:

@@ -5,6 +5,16 @@ The tag points at the commit that first introduced that version, and `test/tags.
 
 Korean release notes for the current version are at the top of [`docs/REFERENCE.ko.md`](docs/REFERENCE.ko.md).
 
+## 1.3.6 — 2026-12-11
+
+- Windows Codex tabs can report completed turns without starting PowerShell. Apply the AgentDeck hook update and restart Codex to enable this. If you already use a custom Codex notifier, AgentDeck preserves it.
+- When a long turn exceeds the Windows command-line limit, AgentDeck can recover the completion badge from the bound session's saved history.
+
+**한국어**
+
+- Windows에서 Codex의 턴 완료 알림이 PowerShell을 거치지 않도록 개선했습니다. AgentDeck 훅 업데이트를 적용하고 Codex를 다시 시작하면 됩니다. 사용자가 지정한 알림 명령은 보존합니다.
+- 긴 대화가 Windows 명령줄 길이 제한을 넘으면 해당 탭에 연결된 세션의 저장 기록에서 완료 표시를 복구합니다.
+
 ## 1.3.5 — 2026-12-01
 
 - Antigravity CLI (`agy`) tabs now show activity, approval prompts, completion and errors. Optional lifecycle hooks are available for Windows, macOS and Linux. Thanks to @ymj68520 for the integration and dock updates (#6).

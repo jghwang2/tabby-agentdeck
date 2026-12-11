@@ -2,6 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { randomBytes } from 'crypto'
 import { requirePython } from './pythonRuntime'
+import { planTurnNotify } from './codexTurnNotify'
 import { agentHome, runtimeRoot } from './storagePaths'
 import { accountHome, readAccounts } from './accounts'
 import { HookProvider, HOOK_CATALOG_VERSION, historicalHook, ownedStatusLine, currentHookGroups, hookCommand, hookRevision } from './hookCatalog'
@@ -29,14 +30,18 @@ export function managedHookHomes (provider: HookProvider): string[] {
 export function planHookManagement (provider: HookProvider, action: HookAction,
     homes = managedHookHomes(provider), hooksDir = path.resolve(__dirname, '../hooks')): HookManagementPlan {
     const plan: HookManagementPlan = {provider, action, changes: [], snapshots: [], writes: [], preview: '', canApply: false, blockers: []}
-    const read = (file: string): any => {
+    const readSource = (file: string): string | null => {
         let snapshot = plan.snapshots.find(s => s.file === file)
         if (!snapshot) {
             let text: string | null = null
             try { text = fs.readFileSync(file, 'utf8') } catch (e: any) { if (e.code !== 'ENOENT') throw e }
             snapshot = {file, text}; plan.snapshots.push(snapshot)
         }
-        return snapshot.text === null ? undefined : JSON.parse(snapshot.text.replace(/^\uFEFF/, ''))
+        return snapshot.text
+    }
+    const read = (file: string): any => {
+        const text = readSource(file)
+        return text === null ? undefined : JSON.parse(text.replace(/^\uFEFF/, ''))
     }
     const write = (file: string, value: any): void => {
         const text = encode(value)
@@ -61,6 +66,22 @@ export function planHookManagement (provider: HookProvider, action: HookAction,
                 throw Error('관리 기록 형식/버전 오류')
             }
             const next = copy(settings), keptRecords: any[] = []
+            let directStop = false
+            if (provider === 'codex' && process.platform === 'win32') {
+                const toml = path.join(home, 'config.toml')
+                const source = readSource(toml) ?? ''
+                const prior = (settings.hooks?.Stop ?? []).flatMap((group: any, i: number) =>
+                    group.hooks.flatMap((hook: any, j: number) => historicalHook('codex', 'Stop', group, hook)
+                        ? [file + ':stop:' + i + ':' + j] : []))
+                const notify = planTurnNotify(source, action, hooksDir, prior)
+                directStop = notify.direct
+                if (notify.text !== source) {
+                    plan.writes.push({file: toml, text: notify.text})
+                    plan.changes.push({file: toml, event: 'notify', decision: directStop ? '추가' : '제거',
+                        reason: 'Codex turn completion', content: 'AgentDeck notify'})
+                }
+                if (directStop) full.push({file: toml, notify: 'AgentDeck turn completion'})
+            }
             const recordChange = (event: string, decision: string, reason: string, content: any): void => {
                 plan.changes.push({file, event, decision, reason, content})
             }
@@ -137,6 +158,7 @@ export function planHookManagement (provider: HookProvider, action: HookAction,
                     && (/tabby-agentdeck[\\/]hooks[\\/]/i.test(String(c.content.command)) || !!hookCommand(c.content.command)))
                 if (uncertain.length) plan.blockers.push(file + ': 수정되었거나 출처가 불명확한 AgentDeck 명령을 먼저 확인하세요.')
                 const installed = currentHookGroups(provider, hooksDir)
+                if (directStop) delete installed.Stop
                 for (const name of [provider === 'claude' ? 'agentdeck-notify.py' : 'agentdeck-codex-notify.py', 'agentdeck_relay.py', ...(provider === 'claude' ? ['agentdeck-statusline.mjs'] : [])]) {
                     if (!fs.existsSync(path.join(hooksDir, name))) throw Error('전달기 파일 없음: ' + name)
                 }
